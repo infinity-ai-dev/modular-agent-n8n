@@ -1,0 +1,545 @@
+{
+  "name": "2.[Principal][JAOiAGRO][2103]",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -512,
+        96
+      ],
+      "id": "6bb4b2d1-5800-452d-bba3-95c63056f94f",
+      "name": "When clicking ‘Test workflow’"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.conversation_history.parts.find(p => p.text) }}",
+                    "rightValue": "message",
+                    "operator": {
+                      "type": "object",
+                      "operation": "exists",
+                      "singleValue": true
+                    },
+                    "id": "362f7426-fbd4-4ba9-b619-d98d64a2da89"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "message"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "237ca9fd-6793-4c0b-af68-bab47648c5a8",
+                    "leftValue": "={{ $json.conversation_history.parts.find(p => p.functionCall) }}",
+                    "rightValue": "function_call",
+                    "operator": {
+                      "type": "object",
+                      "operation": "exists",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "function_call"
+            }
+          ]
+        },
+        "options": {
+          "allMatchingOutputs": true
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -176,
+        96
+      ],
+      "id": "e2e2fa21-6f34-4333-ad77-d82da170f1c7",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7362353f-3725-433b-ba92-e60b172821dc",
+              "name": "operation",
+              "value": "execute",
+              "type": "string"
+            },
+            {
+              "id": "14291f41-f430-4c71-81ca-eccb5c87f345",
+              "name": "tools_needed",
+              "value": "={{ $json.conversation_history.parts.find(p => p.functionCall)?.functionCall.name }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "135be74a-1822-4169-9a58-ec00c8c0b5c3",
+      "name": "Contract tool_execute",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        0,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "={{ $workflow.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "84fe573c-a73c-4665-9bcd-6e9b780412a9",
+      "name": "Reexecução",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        640,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "01RN51reMB1iMhHB",
+          "mode": "list",
+          "cachedResultName": "5.[mensagem][JAOiAGRO][2103]"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        0
+      ],
+      "id": "b92e5bde-f6f4-4002-9cec-2c4e1a5de599",
+      "name": "Envia mensagem"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "jDXx0bL5cWhV1Yo3",
+          "mode": "list",
+          "cachedResultName": "4.[ToolsHub][JAOiAGRO][2103]"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        176
+      ],
+      "id": "7c521432-ad40-4256-b16b-e66f667d9d74",
+      "name": "Executa Tool"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "537dd071-261f-44c5-ab7a-957abbc162da",
+              "name": "contact",
+              "value": "={{ $node[\"When clicking ‘Test workflow’\"].json[\"contact\"] }}",
+              "type": "object"
+            },
+            {
+              "id": "e61fd472-feed-4815-b710-f6c210d81887",
+              "name": "input",
+              "value": "={{ $json.conversation_history }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        480,
+        176
+      ],
+      "id": "4ca5d849-b224-4333-a176-f0f107d8ebaf",
+      "name": "Input function call"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "77181ae5-7678-4e55-87b2-df61e13b556c",
+              "name": "message",
+              "value": "={{ $json.conversation_history.parts }}",
+              "type": "array"
+            },
+            {
+              "id": "8d11b2ad-5ad6-4a5e-9f34-8b064eac501d",
+              "name": "message_type",
+              "value": "={{ $('When clicking ‘Test workflow’').item.json.message_type }}",
+              "type": "string"
+            },
+            {
+              "id": "87a370ee-73bd-4fca-9b83-188aa5232647",
+              "name": "contact",
+              "value": "={{ $('When clicking ‘Test workflow’').item.json.contact }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "3d4c14cc-54ba-4bca-ad8f-dc180c68b0db",
+      "name": "Dados para envio de mensagem"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "UzJ5rZQQZX4Z7AqT",
+          "mode": "list",
+          "cachedResultName": "3.[Agente][JAOiAGRO][2103]"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -336,
+        96
+      ],
+      "id": "791c4864-2cce-4ab9-a155-813568092a56",
+      "name": "Gemin API Agent"
+    },
+    {
+      "parameters": {
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "conversation_history"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        320,
+        176
+      ],
+      "id": "f3a27a95-076f-4d49-a418-8968203f384e",
+      "name": "Aggregate"
+    }
+  ],
+  "pinData": {
+    "When clicking ‘Test workflow’": [
+      {
+        "json": {
+          "contact": {
+            "remoteJid": "556286228018@s.whatsapp.net",
+            "sobrenome": "S",
+            "Nome": "Mateus",
+            "BotOff": null,
+            "id": "3213",
+            "area_atuacao": null,
+            "sub_area_atuacao": null,
+            "Newsletter": null,
+            "timestamp": "01-11-2025 01:45:31",
+            "response_id": null,
+            "used": null,
+            "idade": null,
+            "dados_adicionais": null,
+            "email": "contato@illumiai.com",
+            "documento_cpf_cnpj": null,
+            "telefone_ddd": "62",
+            "telefone_numero_normalizado": "62986228018",
+            "endereco_logradouro": null,
+            "endereco_numero_casa": null,
+            "endereco_complemento": null,
+            "endereco_bairro": null,
+            "endereco_cep": null,
+            "id_assinante_gateway": null,
+            "id_cliente_marketplace": null,
+            "id_assinatura_gateway": null,
+            "status_assinatura": "active",
+            "data_inicio_assinatura": null,
+            "data_ciclo_atual_inicio": null,
+            "data_ciclo_atual_fim": null,
+            "data_proxima_cobranca": null,
+            "data_cancelamento_assinatura": null,
+            "data_ultimo_status_assinatura": null,
+            "plano_id_gateway": null,
+            "plano_nome": null,
+            "plano_valor": null,
+            "plano_intervalo_tipo": null,
+            "plano_intervalo_valor": null,
+            "metodo_pagamento_assinatura": null,
+            "provedor_assinatura": null,
+            "id_cartao_gateway": null,
+            "cartao_ultimos_digitos": null,
+            "cartao_bandeira": null,
+            "cartao_mes_expiracao": null,
+            "cartao_ano_expiracao": null,
+            "cartao_nome_titular": null,
+            "id_ultima_fatura_gateway": null,
+            "status_ultima_fatura": null,
+            "valor_ultima_fatura": null,
+            "data_criacao_ultima_fatura": null,
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": "10652",
+            "previous_response_id": null,
+            "row_number_importacao": null,
+            "nome_produto_gateway": null,
+            "quantidade_cobrancas_realizadas": null,
+            "ultimo_valor_liquido": null,
+            "cupom_utilizado": null,
+            "motivo_cancelamento_desc": null,
+            "cancelado_por_nome": null,
+            "cancelado_por_email": null,
+            "data_hora_cancelamento_gateway": null,
+            "data_inicio_trial": null,
+            "data_fim_trial": null,
+            "endereco_cidade": null,
+            "endereco_estado_uf": null,
+            "endereco_pais_iso": null,
+            "nome_oferta_gateway": null,
+            "ciclos_totais_assinatura": null,
+            "url_fatura_gateway": null,
+            "nome_produto_renovacao": null,
+            "nome_oferta_renovacao": null
+          },
+          "message_type": "texto"
+        }
+      }
+    ],
+    "Executa Tool": [
+      {
+        "json": {
+          "remotejid": "556286228018@s.whatsapp.net",
+          "conversation_history": {
+            "role": "user",
+            "parts": [
+              {
+                "function_response": {
+                  "name": "gerar_imagem",
+                  "response": {
+                    "output": "{\n  \"output\": \"imagem gerada e enviada para usuário.\"\n}"
+                  }
+                }
+              }
+            ]
+          },
+          "Timestamp": "01-11-2025 01:52:52",
+          "base_leads": null,
+          "id": "403385"
+        }
+      }
+    ],
+    "Gemin API Agent": [
+      {
+        "json": {
+          "remotejid": "556286228018@s.whatsapp.net",
+          "conversation_history": {
+            "role": "model",
+            "parts": [
+              {
+                "functionCall": {
+                  "args": {
+                    "prompt": "A realistic image of an astronaut."
+                  },
+                  "name": "gerar_imagem"
+                }
+              }
+            ]
+          },
+          "Timestamp": "01-11-2025 01:52:38",
+          "base_leads": null,
+          "id": "403384"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When clicking ‘Test workflow’": {
+      "main": [
+        [
+          {
+            "node": "Gemin API Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Dados para envio de mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Contract tool_execute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contract tool_execute": {
+      "main": [
+        [
+          {
+            "node": "Executa Tool",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executa Tool": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input function call": {
+      "main": [
+        [
+          {
+            "node": "Reexecução",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dados para envio de mensagem": {
+      "main": [
+        [
+          {
+            "node": "Envia mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemin API Agent": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "Input function call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "944b44f9-c84a-49e8-b468-c2b24566af74",
+  "meta": {
+    "instanceId": "e6bcab2d0cfc9be6c4312dab8d8eb8111eb0c049e94f536902e5b263b442488c"
+  },
+  "id": "XdhUBtfhCc0jbTip",
+  "tags": [
+    {
+      "createdAt": "2025-11-03T02:13:53.789Z",
+      "updatedAt": "2025-11-03T02:13:53.789Z",
+      "id": "WR9XdtC0ZFIOINfA",
+      "name": "agente"
+    }
+  ]
+}

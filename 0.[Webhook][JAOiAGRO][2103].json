@@ -1,0 +1,154 @@
+{
+  "name": "0.[Webhook][JAOiAGRO][2103]",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "newagentjao",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        224,
+        -32
+      ],
+      "id": "6dd7647b-80de-46eb-a95d-be5b36776558",
+      "name": "Webhook",
+      "webhookId": "cbd493e3-409a-402c-8772-15dd05b6452c"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        800,
+        -32
+      ],
+      "id": "79351d9e-22ae-40f7-9e0a-bcd99b72a8f8",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json.body.instance }}:{{ $json.body.data.key.remoteJid }}:{{ $json.body.data.message.conversation }}:{{ $json.body.data.messageTimestamp }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        400,
+        -32
+      ],
+      "id": "a3cf0117-0aba-4a7f-bdf7-a6074dcf38e8",
+      "name": "Remove Duplicates"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "jsaeJxGCng8qylPP",
+          "mode": "list",
+          "cachedResultName": "1.[Buffer][JAOiAGRO][2103]"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        592,
+        -32
+      ],
+      "id": "cf8f8460-c5a3-49dc-9a5d-43301642b697",
+      "name": "fluxo do agente",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {
+    "fluxo do agente": [
+      {
+        "json": {
+          "key": {
+            "fromMe": true,
+            "id": "wamid.HBgMNTU1MTk1OTE1NzIxFQIAERgSMzFFMUU5NDE1OTg5QkFENDQyAA==",
+            "remoteJid": "555195915721@s.whatsapp.net"
+          },
+          "message": {
+            "conversation": "_Dados_Apagados_"
+          },
+          "messageType": "conversation",
+          "messageTimestamp": 1758285072,
+          "instanceId": "01e6a21c-f75c-47be-8898-fa4aa0c97b44",
+          "status": "PENDING",
+          "source": "unknown"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Remove Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Duplicates": {
+      "main": [
+        [
+          {
+            "node": "fluxo do agente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fluxo do agente": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "c607f84c-027a-4541-8fb5-4b1f37b9c81b",
+  "meta": {
+    "instanceId": "e6bcab2d0cfc9be6c4312dab8d8eb8111eb0c049e94f536902e5b263b442488c"
+  },
+  "id": "rNBtpRvO0jLyJs8U",
+  "tags": [
+    {
+      "createdAt": "2025-11-03T02:13:53.789Z",
+      "updatedAt": "2025-11-03T02:13:53.789Z",
+      "id": "WR9XdtC0ZFIOINfA",
+      "name": "agente"
+    }
+  ]
+}

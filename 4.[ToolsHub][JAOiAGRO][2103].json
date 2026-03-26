@@ -1,0 +1,982 @@
+{
+  "name": "4.[ToolsHub][JAOiAGRO][2103]",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -624,
+        -64
+      ],
+      "id": "3650d4a7-9181-46be-a523-1993b63148d4",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "code": {
+          "execute": {
+            "code": "// 1) Helpers para extrair e limpar texto\nfunction extractTextOnly(response) {\n  if (!response) return '';\n  if (typeof response === 'string') return response;\n  if (Array.isArray(response)) return response.map(extractTextOnly).join('\\n');\n  if (typeof response === 'object') {\n    if ('text' in response) return response.text;\n    if ('output' in response) return extractTextOnly(response.output);\n    return Object.values(response)\n      .map(extractTextOnly)\n      .join('\\n');\n  }\n  return '';\n}\nfunction cleanOutput(text) {\n  return text.replace(/\\n{2,}/g, '\\n').trim();\n}\n\n// 2) Recupera as tools conectadas\nconst toolsConnected = await this.getInputConnectionData('ai_tool', 0);\n// 3) Pega o input (array com um único item)\nconst items = this.getInputData();\n\ntry {\n  const inputData = items[0].json;\n  const conversation_historyRole = inputData.conversation_history.role;               // ex: \"user\"\n  const parts = inputData.conversation_history.parts || [];\n\n  // 4) Extrai todas as functionCall\n  const functionCalls = parts\n    .map(p => p.functionCall)\n    .filter(Boolean);\n\n  if (functionCalls.length === 0) {\n    return [{ json: { error: 'Nenhuma função encontrada no input.' } }];\n  }\n\n  const results = [];\n\n  for (const fn of functionCalls) {\n    const { name: functionName, args: functionArgs } = fn;\n    const toolConn = toolsConnected.find(t => t.getName() === functionName);\n\n    let outputText;\n    if (!toolConn) {\n      outputText = `❌ Ferramenta \"${functionName}\" não encontrada.`;\n    } else {\n      try {\n        const resp = await toolConn.invoke(functionArgs);\n        outputText = cleanOutput(extractTextOnly(resp));\n      } catch (e) {\n        outputText = `❌ Erro ao executar \"${functionName}\": ${e.conversation_history}`;\n      }\n    }\n\n    // 5) Monta o objeto exatamente no formato desejado\n    results.push({\n      conversation_history: {\n        role: 'user',\n        parts: [\n          {\n            function_response: {\n              name: functionName,\n              response: {\n                output: outputText\n              }\n            }\n          }\n        ]\n      }\n    });\n  }\n\n  // 6) Retorna sempre um array de { json: ... }\n  return results.map(r => ({ json: r }));\n\n} catch (err) {\n  return [{ json: { error: 'Erro geral: ' + err.conversation_history } }];\n}\n"
+          }
+        },
+        "inputs": {
+          "input": [
+            {
+              "type": "ai_tool"
+            },
+            {
+              "type": "main"
+            }
+          ]
+        },
+        "outputs": {
+          "output": [
+            {
+              "type": "main"
+            }
+          ]
+        }
+      },
+      "id": "969a149d-978b-445a-b8bc-8a1f3e2d15d9",
+      "name": "Tool Execute",
+      "type": "@n8n/n8n-nodes-langchain.code",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('When Executed by Another Workflow').item.json.operation  }}",
+                    "rightValue": "get_tools",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "a05e4cf2-d291-4d67-bf0b-87aefadfce03"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "get_tools"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "4d9d7776-d00d-481f-82d9-8d1cf1cc06c7",
+                    "leftValue": "={{ $('When Executed by Another Workflow').item.json.operation }}",
+                    "rightValue": "execute",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "execute"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "885f9ab1-cab6-4a5d-8458-c866c0d1eba6",
+      "name": "Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -432,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "code": {
+          "execute": {
+            "code": "const { formatToOpenAITool } = require('langchain/tools');\n\nconst tools_connected = await this.getInputConnectionData('ai_tool', 0);\nconst inputData = this.getInputData();\nconst tools_needed = inputData[0].json.tools_needed;\n\n// Se tools_needed for null/undefined, devolve null\nif (!tools_needed) {\n  return [{ json: { tools: null } }];\n}\n\nconst tools_found = tools_connected.filter(tool => tools_needed.includes(tool.getName()));\n\nconst functionDeclarations = tools_found.map(tool => {\n  const jsonTool = formatToOpenAITool(tool, { strict: true });\n  const fn = jsonTool.function;\n\n  const properties = fn.parameters.properties || {};\n\n  // Corrigir tipos: remover \"null\" e garantir \"type\" como string simples\n  for (const key in properties) {\n    const prop = properties[key];\n\n    if (Array.isArray(prop.type)) {\n      const filtered = prop.type.filter(t => t !== \"null\");\n      prop.type = filtered.length === 1 ? filtered[0] : filtered;\n    }\n\n    delete prop.default;\n  }\n\n  const required = fn.parameters.required || Object.keys(properties);\n\n  return {\n    name: fn.name,\n    description: fn.description,\n    parameters: {\n      type: \"object\",\n      properties,\n      required\n    }\n  };\n});\n\nconst tools = [\n  {\n    functionDeclarations\n  }\n];\n\nreturn [{ json: { tools } }];\n"
+          }
+        },
+        "inputs": {
+          "input": [
+            {
+              "type": "ai_tool"
+            },
+            {
+              "type": "main"
+            }
+          ]
+        },
+        "outputs": {
+          "output": [
+            {
+              "type": "main"
+            }
+          ]
+        }
+      },
+      "id": "5a496355-0353-4333-ac1a-ae796e1e75f6",
+      "name": "Tools Declare",
+      "type": "@n8n/n8n-nodes-langchain.code",
+      "typeVersion": 1,
+      "position": [
+        256,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "mensagens_gemini",
+          "mode": "list",
+          "cachedResultName": "mensagens_gemini"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ $now.format('dd-MM-yyyy HH:mm:ss') }}",
+            "conversation_history": "={{ $json.conversation_history }}",
+            "remotejid": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "remotejid",
+              "displayName": "remotejid",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "conversation_history",
+              "displayName": "conversation_history",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "object",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "base_leads",
+              "displayName": "base_leads",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        80,
+        0
+      ],
+      "id": "f2ab0755-b5e6-4951-bc88-50858e8d337f",
+      "name": "Postgres",
+      "credentials": {
+        "postgres": {
+          "id": "VHzywA60Fbecqsm7",
+          "name": "Supabase JaoIAgro"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "name": "procurar_video",
+        "description": "Acione esta função QUANDO o usuário solicitar explicitamente para 'procurar um vídeo sobre X' ou 'me mostre vídeos de Y', e o tema NÃO for um dos listados na Seção 6 (Vídeos Instrucionais) do prompt principal. O objetivo é encontrar vídeos relevantes no YouTube para o termo de busca fornecido. Priorize vídeos com foco no agronegócio, se aplicável ao `query`.",
+        "workflowId": {
+          "__rl": true,
+          "value": "cGWlTUz6sesBE30K",
+          "mode": "list",
+          "cachedResultName": "9.[Tool][Procurar Video]"
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"query\"\n  ],\n  \"properties\": {\n    \"query\": {\n      \"type\": \"string\",\n      \"description\": \"Termo de busca exato fornecido pelo usuário ou inferido da sua intenção de assistir a um vídeo sobre um tópico específico do agro. Ex: 'calagem em solos argilosos', 'melhores práticas de irrigação por gotejamento'.\"\n    }\n  }\n}"
+      },
+      "id": "68e72407-57bc-4430-befd-603c167fd7d9",
+      "name": "procurar_video",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "name": "consultar_agendamentos_periodo",
+        "description": "Use QUANDO o usuário solicitar consulta ou visualização de agendamentos por período (ex: 'me mostre os agendamentos dos próximos 7 dias', 'quais compromissos tenho para a próxima semana?', 'consulte minha agenda dos próximos 30 dias'). A função permite consultar agendamentos futuros por períodos predefinidos para análise e planejamento da agenda.",
+        "workflowId": {
+          "__rl": true,
+          "value": "vlOCNzi5itJ0mUiY",
+          "mode": "list",
+          "cachedResultName": "11.[Tool][Consultar Agendamentos]"
+        },
+        "fields": {
+          "values": [
+            {
+              "name": "remoteJid",
+              "stringValue": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+            }
+          ]
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"periodo\"\n  ],\n  \"properties\": {\n    \"periodo\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"1_dia\",\n        \"3_dias\",\n        \"7_dias\",\n        \"15_dias\",\n        \"30_dias\",\n        \"mes_atual\"\n      ],\n      \"description\": \"Período para consulta dos agendamentos: '1_dia' = próximas 24 horas, '3_dias' = próximos 3 dias, '7_dias' = próxima semana, '15_dias' = próximas 2 semanas, '30_dias' = próximo mês, 'mes_atual' = mês corrente completo.\"\n    }\n  }\n}"
+      },
+      "id": "898f14fa-8f89-4455-9bc5-3d2cffab8796",
+      "name": "consultar_agendamentos_periodo",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        80,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "name": "gerenciar_agendamentos_passados",
+        "description": "Use QUANDO o usuário solicitar ações relacionadas a agendamentos passados ou limpeza do histórico (ex: 'me mostre agendamentos que já passaram', 'limpe agendamentos antigos', 'exclua compromissos vencidos', 'quantos agendamentos passados tenho?'). A função permite listar, contar e excluir agendamentos que já passaram da data/hora atual para limpeza e organização da agenda.",
+        "workflowId": {
+          "__rl": true,
+          "value": "oPQL2hSolIjQKj4v",
+          "mode": "list",
+          "cachedResultName": "12.[Tool][Agendamentos Passados]"
+        },
+        "fields": {
+          "values": [
+            {
+              "name": "remoteJid",
+              "stringValue": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+            }
+          ]
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"acao\"\n  ],\n  \"properties\": {\n    \"acao\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"listar_passados\",\n        \"contar_passados\",\n        \"contar_antigos_30d\",\n        \"excluir_todos_passados\",\n        \"excluir_antigos_30d\",\n        \"excluir_antigos_90d\"\n      ],\n      \"description\": \"Ação a ser realizada: 'listar_passados' = mostrar todos os agendamentos que já passaram, 'contar_passados' = estatísticas dos agendamentos passados, 'contar_antigos_30d' = contar agendamentos mais antigos que 30 dias (para confirmação antes de excluir), 'excluir_todos_passados' = excluir TODOS os agendamentos passados (usar com cuidado), 'excluir_antigos_30d' = excluir apenas agendamentos mais antigos que 30 dias (opção mais segura), 'excluir_antigos_90d' = excluir apenas agendamentos mais antigos que 90 dias (opção ainda mais segura).\"\n    }\n  }\n}"
+      },
+      "id": "54cc0b51-3894-4ac5-970c-db70532745b3",
+      "name": "gerenciar_agendamentos_passados",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        384,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "name": "gerar_imagem",
+        "description": "Chame esta função QUANDO o usuário pedir para VOCÊ CRIAR ou GERAR uma imagem (ex: 'Jão, crie uma imagem de um trator na colheita', 'gere uma foto de soja com ferrugem'). A descrição para a IA de imagem (`prompt`) DEVE ser em INGLÊS, detalhada e otimizada para capturar a solicitação do usuário, idealmente com contexto agro.",
+        "workflowId": {
+          "__rl": true,
+          "value": "dyAXtBJAHOipsT0r",
+          "mode": "list",
+          "cachedResultName": "3.[Imagen 4]"
+        },
+        "fields": {
+          "values": [
+            {
+              "name": "remoteJid",
+              "stringValue": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+            }
+          ]
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"prompt\"\n  ],\n  \"properties\": {\n    \"prompt\": {\n      \"type\": \"string\",\n      \"description\": \"Descrição DETALHADA e OBRIGATORIAMENTE em INGLÊS para a IA de geração de imagem. Deve ser rica em detalhes para guiar a criação. Ex: 'A realistic photo of a modern red tractor harvesting soybeans in a vast field under a clear blue sky, golden hour lighting, agricultural scene.' OU 'Close-up illustration of corn plant leaves showing symptoms of northern leaf blight.'\"\n    }\n  }\n}"
+      },
+      "id": "b2312a62-30d3-4e75-87dc-b3d48a348461",
+      "name": "gerar_imagem",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "name": "procurar_imagem",
+        "description": "Use QUANDO o usuário pedir para VOCÊ PROCURAR ou ENCONTRAR uma imagem EXISTENTE de algo (ex: 'Jão, procure imagens de milho sadio', 'me mostre fotos de gado nelore'). DIFERENTE de `gerar_imagem`. O foco é buscar imagens relevantes na web sobre o tema agrícola solicitado. A resposta para o usuário após esta tool é FIXA, conforme Seção 1.2 do prompt principal.",
+        "workflowId": {
+          "__rl": true,
+          "value": "eas087QdZWGJum7q",
+          "mode": "list",
+          "cachedResultName": "8.[Tool][Procurar Imagem]"
+        },
+        "fields": {
+          "values": [
+            {
+              "name": "remoteJid",
+              "stringValue": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+            }
+          ]
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"query\"\n  ],\n  \"properties\": {\n    \"query\": {\n      \"type\": \"string\",\n      \"description\": \"Termo de busca para encontrar a imagem na web. Deve ser específico ao pedido do usuário. Ex: 'lavoura de café conilon', 'trator pulverizando plantação', 'sintomas de deficiência de nitrogênio em milho'.\"\n    }\n  }\n}"
+      },
+      "id": "dec85c37-a5b5-4b8e-9759-119f23f25b9b",
+      "name": "procurar_imagem",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        384,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "name": "fazer_documento",
+        "description": "Acione QUANDO o usuário solicitar a criação de um documento (ex: 'crie um relatório com essas informações', 'faça um documento com o resumo da nossa conversa sobre X'). O conteúdo para o documento virá da conversa, da resposta do `perplexity_ai`, ou de uma solicitação direta do usuário. Você deverá ESTRUTURAR o conteúdo a ser inserido no documento como uma STRING JSON válida para o parâmetro `texto`.",
+        "workflowId": {
+          "__rl": true,
+          "value": "k7Y03UOJ9yiE8L94",
+          "mode": "list",
+          "cachedResultName": "6.[Tool][Fazer Documento]"
+        },
+        "fields": {
+          "values": [
+            {
+              "name": "remoteJid",
+              "stringValue": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+            }
+          ]
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"texto\"\n  ],\n  \"properties\": {\n    \"texto\": {\n      \"type\": \"string\",\n      \"description\": \"Uma STRING que representa um objeto JSON. Este objeto JSON deve conter o conteúdo a ser inserido no documento, podendo incluir chaves como 'titulo', 'paragrafos', 'listas'. Ex: '{\\\"titulo\\\": \\\"Relatório de Pragas - Fazenda Boa Esperança\\\", \\\"corpo_principal\\\": \\\"Foi identificada a presença de Spodoptera frugiperda na cultura do milho em estágio V8. Recomenda-se monitoramento intensificado.\\\", \\\"recomendacoes\\\": [\\\"Aplicação de inseticida X\\\", \\\"Monitorar talhão 3\\\"]} . CUIDADO com aspas e caracteres de escape para que a string JSON seja válida e completa, contendo todo o texto desejado.\"\n    }\n  }\n}"
+      },
+      "id": "20a983d1-83a2-4266-99f1-88ad114bc531",
+      "name": "fazer_documento",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -64,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "name": "coletar_nome_lead",
+        "description": "Use EXCLUSIVAMENTE durante o fluxo de ONBOARDING (Seção 4 do prompt principal) QUANDO o Jão pergunta 'qual o seu nome?' e o usuário responde. O nome fornecido pelo usuário deve ser passado aqui para registro.",
+        "workflowId": {
+          "__rl": true,
+          "value": "WORKFLOW_ID_COLETAR_NOME",
+          "mode": "list",
+          "cachedResultName": "10.[Tool][Coletar Nome Lead]"
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"nome_lead\"\n  ],\n  \"properties\": {\n    \"nome_lead\": {\n      \"type\": \"string\",\n      \"description\": \"O nome completo do usuário, conforme ele fornecer na conversa de boas-vindas. Ex: 'José da Silva', 'Maria Oliveira Campos'.\"\n    }\n  }\n}"
+      },
+      "id": "230bf9e7-48cb-4e0a-ad74-ea61a6f8cdc3",
+      "name": "coletar_nome_lead",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        80,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "name": "consultar_artigo_sobre_corretivos_de_solo",
+        "description": "Consulta a base de conhecimento do artigo técnico 'Construção do perfil de solo para alta produtividade' do Dr. Silvino Guimarães Moreira. Use esta function para obter informações detalhadas, dados de experimentos, resultados e recomendações práticas sobre: correção da acidez do solo, aplicação de calcário em profundidade (0-40 cm), efeitos na fertilidade, crescimento de raízes, disponibilidade de macro e micronutrientes, e produtividade de culturas como soja, milho, feijão e trigo em solos tropicais. A function fornece respostas baseadas exclusivamente nos estudos e dados apresentados no documento.",
+        "workflowId": {
+          "__rl": true,
+          "value": "033sjMgNw9JczNoq",
+          "mode": "list",
+          "cachedResultName": "4.[Tool][Base Conecimento][Solo]"
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"query\"\n  ],\n  \"properties\": {\n    \"query\": {\n      \"type\": \"string\",\n      \"description\": \"Uma pergunta específica ou palavras-chave sobre o conteúdo do artigo. Exemplos: 'qual o efeito de altas doses de calcário no pH do solo?', 'metodologia para cálculo de necessidade de calagem em profundidade', 'resultados de produtividade do milho no Local 2', 'impacto da calagem na disponibilidade de micronutrientes como Zinco e Boro', 'estudo de caso da Fazenda G7'.\"\n    }\n  }\n}"
+      },
+      "id": "29c4c917-ea7f-4426-852f-9fa77291fbef",
+      "name": "consultar_artigo_sobre_corretivos_de_solo",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "name": "registrar_movimentacao_financeira",
+        "description": "=Use QUANDO o usuário solicitar o registro de uma movimentação financeira (entrada ou saída), incluindo gastos, receitas, despesas ou qualquer transação monetária (ex: 'registre um gasto de R$ 150 com combustível', 'anote uma receita de R$ 2000 da venda de milho', 'cadastre essa despesa de manutenção do trator'). A função registra automaticamente a data/hora atual [{{ $now.format('yyyy-MM-dd HH:mm:ss') }}] e permite categorização das movimentações para melhor organização financeira.",
+        "workflowId": {
+          "__rl": true,
+          "value": "gRPQBvbRgfwEPMCT",
+          "mode": "list",
+          "cachedResultName": "10.[Tool][Criar Registo Financeiro]"
+        },
+        "fields": {
+          "values": [
+            {
+              "name": "remoteJid",
+              "stringValue": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+            }
+          ]
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"tipo\",\n    \"valor\",\n    \"descricao\",\n    \"grupo_categoria\",\n    \"categoria\",\n    \"data_saida\"\n  ],\n  \"properties\": {\n    \"tipo\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"entrada\",\n        \"saida\"\n      ],\n      \"description\": \"Tipo da movimentação: 'entrada' para receitas/ganhos (vendas, lucros, etc.) ou 'saida' para gastos/despesas (compras, manutenção, etc.).\"\n    },\n    \"valor\": {\n      \"type\": \"number\",\n      \"description\": \"Valor da movimentação em reais (apenas número, sem símbolos). Ex: 150.50, 2000, 75.99. Valores sempre positivos.\"\n    },\n    \"descricao\": {\n      \"type\": \"string\",\n      \"description\": \"Descrição detalhada da movimentação financeira. Ex: 'Compra de combustível para o trator', 'Venda de 50 sacas de soja', 'Manutenção do sistema de irrigação do talhão 2'.\"\n    },\n    \"grupo_categoria\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"Essenciais\",\n        \"Pessoal\",\n        \"Tecnologia\",\n        \"Veículo\",\n        \"Casa\",\n        \"Profissional\",\n        \"Financeiro\",\n        \"Emergencial\",\n        \"Outros\"\n      ],\n      \"description\": \"Grupo principal da categoria financeira para organização hierárquica das movimentações.\"\n    },\n    \"categoria\": {\n      \"type\": \"string\",\n      \"description\": \"Categoria específica dentro do grupo selecionado. Deve ser uma das categorias válidas do grupo escolhido: Essenciais (Alimentação, Transporte, Moradia, Saúde, Educação), Pessoal (Vestuário, Higiene/Beleza, Lazer/Entretenimento, Viagens, Presentes, Hobbies, Academia/Esportes), Tecnologia (Internet/Telefone, Software/Apps, Hardware/Equipamentos, Streaming/Assinaturas), Veículo (Combustível, Manutenção Veículo, Seguro Veículo, IPVA/Taxas, Multas/Pedágio), Casa (Energia Elétrica, Água/Saneamento, Gás, Manutenção Casa, Móveis/Decoração, Segurança), Profissional (Material Trabalho, Cursos/Certificações, Networking/Eventos, Ferramentas/Software Pro), Financeiro (Investimentos, Seguros, Taxas Bancárias, Impostos, Doações/Caridade), Emergencial (Emergências Médicas, Reparos Urgentes, Empréstimos, Outras Emergências), Outros (Outros).\"\n    },\n    \"observacoes\": {\n      \"type\": \"string\",\n      \"description\": \"Observações adicionais sobre a movimentação (opcional). Ex: 'Pagamento à vista com desconto', 'Primeira parcela de 3x', 'Referente ao mês de junho'.\"\n    },\n    \"forma_pagamento\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"Dinheiro\",\n        \"Cartão Débito\",\n        \"Cartão Crédito\",\n        \"PIX\",\n        \"Transferência\",\n        \"Boleto\",\n        \"Cheque\",\n        \"Outros\"\n      ],\n      \"description\": \"Forma de pagamento utilizada na transação. Para entradas, pode indicar como o dinheiro foi recebido.\"\n    },\n    \"data_saida\": {\n      \"type\": \"string\",\n      \"description\": \"Data e hora da movimentação financeira no formato '2025-06-27T15:00:00.000Z'. OBRIGATÓRIO para todas as movimentações. Se não especificada pelo usuário, use a data/hora atual. Ex: '2025-06-27T15:00:00.000Z', '2025-09-10T14:30:00.000Z'.\"\n    }\n  }\n}"
+      },
+      "id": "d1202dcb-42eb-4a92-a7ac-7600c0622cd6",
+      "name": "registrar_movimentacao_financeira",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        384,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "name": "consultar_movimentacao_financeira",
+        "description": "Use QUANDO o usuário solicitar consulta ou visualização de movimentações financeiras por período (ex: 'me mostre os gastos dos últimos 7 dias', 'quais foram as receitas do mês atual?', 'consulte as despesas dos últimos 30 dias'). A função permite consultar movimentações por períodos predefinidos para análise e acompanhamento financeiro.",
+        "workflowId": {
+          "__rl": true,
+          "value": "Erip5pgL9l7wWCQv",
+          "mode": "list",
+          "cachedResultName": "5.[Tool][Consultar][Financeiro]"
+        },
+        "fields": {
+          "values": [
+            {
+              "name": "remoteJid",
+              "stringValue": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+            }
+          ]
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"periodo\"\n  ],\n  \"properties\": {\n    \"periodo\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"1_dia\",\n        \"3_dias\",\n        \"7_dias\",\n        \"15_dias\",\n        \"30_dias\",\n        \"mes_atual\"\n      ],\n      \"description\": \"Período para consulta das movimentações financeiras: '1_dia' = últimas 24 horas, '3_dias' = últimos 3 dias, '7_dias' = última semana, '15_dias' = últimas 2 semanas, '30_dias' = último mês, 'mes_atual' = inicio do mes até a data atual\"\n    }\n  }\n}"
+      },
+      "id": "adc3147c-3e7f-4c32-8ddd-c6d2bf908b86",
+      "name": "consultar_movimentacao_financeira",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        80,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "name": "fazer_planilha",
+        "description": "Chame QUANDO o usuário pedir para organizar dados em formato de planilha, tabela, ou solicitar a criação de uma planilha com informações específicas (ex: 'Jão, crie uma planilha com os custos de produção que te passei', 'coloque esses dados de pragas e defensivos numa tabela'). O parâmetro `values` DEVE ser um array de arrays, onde cada array interno é uma linha da planilha. O parâmetro `range` define onde começar.",
+        "workflowId": {
+          "__rl": true,
+          "value": "Tk6BD4n69f5vELw2",
+          "mode": "list",
+          "cachedResultName": "7.[Tool][Fazer Planilha]"
+        },
+        "fields": {
+          "values": [
+            {
+              "name": "remoteJid",
+              "stringValue": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+            }
+          ]
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n    \"type\": \"object\",\n    \"properties\": {\n      \"range\": {\n        \"type\": \"string\",\n        \"description\": \"A célula inicial onde os dados começarão a ser inseridos na planilha. Geralmente 'A1' para uma nova tabela. Não inclua nome da aba. Ex: 'A1', 'B2'.\"\n      },\n      \"values\": {\n        \"type\": \"array\",\n        \"items\": {\n          \"type\": \"array\",\n          \"items\": {\n            \"type\": \"string\"\n          }\n        },\n        \"description\": \"OBRIGATÓRIO: Um array de arrays (lista de listas). Cada array interno representa UMA LINHA da planilha. Os elementos dentro de cada array interno são os VALORES DAS CÉLULAS dessa linha, como strings. Inclua cabeçalhos como a primeira linha se apropriado. Ex: `[[\\\"Produto\\\", \\\"Preço Unitário\\\", \\\"Quantidade em Estoque\\\"], [\\\"Milho Semente AG8088\\\", \\\"850.00\\\", \\\"50\\\"], [\\\"Adubo NPK 20-05-20\\\", \\\"2200.00\\\", \\\"2000\\\"]]`.\"\n      },\n    \"required\": [\n      \"range\",\n      \"values\"\n    ]\n  }\n}"
+      },
+      "id": "5ef7ed03-8498-4d13-ac7c-a7ac03cb9afb",
+      "name": "fazer_planilha",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -64,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "name": "perplexity_ai",
+        "description": "ESSENCIAL: Use esta função como PADRÃO para QUALQUER consulta que necessite de informações externas, dados atualizados (ex: cotações, notícias), conhecimento específico não presente no histórico da conversa, ou que não se enquadre nas respostas diretas (Seção 0.2 do prompt principal). A pergunta original do usuário (ou descrição da imagem/áudio) deve ser passada no parâmetro `pesquisa`. As respostas do Perplexity podem ser usadas para responder diretamente ao usuário ou como base para outras ferramentas (ex: `fazer_documento`). NÃO use para traduções diretas de termos agro (ver Seção 0.2.b do prompt principal).",
+        "workflowId": {
+          "__rl": true,
+          "value": "029FW1qvddXGgklu",
+          "mode": "list",
+          "cachedResultName": "1.[Tool][Perplexity]"
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"pesquisa\"\n  ],\n  \"properties\": {\n    \"pesquisa\": {\n      \"type\": \"string\",\n      \"description\": \"A pergunta exata e completa do usuário, ou a descrição de uma imagem/áudio, que requer busca na internet para uma resposta precisa e atualizada. Ex: 'qual a cotação atual do café arábica tipo 6?', 'principais pragas da cultura da soja no bioma cerrado e métodos de controle', 'descreva esta imagem de uma folha de citros com manchas amarelas'.\"\n    }\n  }\n}"
+      },
+      "id": "d4b31edf-84f9-4926-832a-70d9d8bf56d6",
+      "name": "perplexity_ai",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -64,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "name": "previsao_tempo",
+        "description": "Obtém o clima atual e as previsões para uma coordenada geográfica. Utilize para buscar a previsão do tempo QUANDO o usuário perguntar especificamente sobre as condições climáticas (ex: 'como vai estar o tempo em Ribeirão Preto amanhã?', 'vai chover no fim de semana em Cuiabá?'). Use a function 'perplexity_ai' para saber a latitude e a longitude do local que o usuário mandar.",
+        "workflowId": {
+          "__rl": true,
+          "value": "1hNsS5WByQGKLhTQ",
+          "mode": "list",
+          "cachedResultName": "2.[Tool][Previsao Tempo]"
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"lat\": {\n      \"type\": \"number\",\n      \"description\": \"Latitude decimal do local (−90 a 90).\"\n    },\n    \"lon\": {\n      \"type\": \"number\",\n      \"description\": \"Longitude decimal do local (−180 a 180).\"\n    },\n    \"pergunta_original\": {\n      \"type\": \"string\",\n      \"description\": \"A pergunta original completa do usuário sobre o clima. Isso permite que a resposta seja contextualizada e personalizada. Exemplo: 'Como vai estar o tempo amanhã em Ribeirão Preto?' ou 'Vai chover no fim de semana?'\"\n    },\n    \"days\": {\n      \"type\": \"string\",\n      \"description\": \"O número de dias para a previsão do tempo.\",\n      \"enum\": [\n        \"3 days (default)\",\n        \"7 days\",\n        \"14 days\",\n        \"16 days\"\n      ]\n    }\n  },\n  \"required\": [\n    \"lat\",\n    \"lon\",\n    \"pergunta_original\",\n    \"days\"\n  ]\n}"
+      },
+      "id": "a83188bd-8f55-4483-9583-feeae152f1c1",
+      "name": "previsao_tempo",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        80,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "name": "revisar_calculo",
+        "description": "Use esta função para REVISAR e VALIDAR cálculos agronômicos e fórmulas matemáticas. A função analisa se a fórmula está em formato texto simples correto (usando símbolos ÷, ×, =, −, ^), verifica a precisão do cálculo, corrige erros matemáticos e converte fórmulas em formato especial (LaTeX, símbolos $) para formato texto simples padronizado. Sempre use esta função APÓS gerar respostas com cálculos ou fórmulas agronômicas para garantir precisão e formatação adequada.",
+        "workflowId": {
+          "__rl": true,
+          "value": "MHvDnYzVhtbDFdFL",
+          "mode": "list",
+          "cachedResultName": "14.[Tool][Revisor de Calculo]"
+        },
+        "fields": {
+          "values": [
+            {
+              "name": "remoteJid",
+              "stringValue": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+            }
+          ]
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"resposta_original\"\n  ],\n  \"properties\": {\n    \"resposta_original\": {\n      \"type\": \"string\",\n      \"description\": \"A resposta completa contendo a fórmula e/ou cálculo agronômico que precisa ser revisado. Inclua todo o contexto da resposta, não apenas a fórmula isolada. Ex: 'Para calcular o número de plantas por metro: N° de plantas/metro = (População × Espaçamento) ÷ 10.000. Com população de 60.000 plantas/ha e espaçamento de 0.5m: (60.000 × 0.5) ÷ 10.000 = 3 plantas/metro'.\"\n    },\n    \"pergunta_original\": {\n      \"type\": \"string\",\n      \"description\": \"A pergunta ou contexto original do usuário que gerou o cálculo. Isso ajuda o revisor a entender o contexto agronômico e validar se a fórmula aplicada é a correta. Ex: 'Como calcular o número de plantas por metro linear em uma lavoura de milho com população de 60.000 plantas/ha e espaçamento de 0.5m entre linhas?'.\"\n    }\n  }\n}"
+      },
+      "id": "b07089a4-b7da-4475-8470-27d4ba2a88cf",
+      "name": "revisar_calculo",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "name": "gerenciar_agenda",
+        "description": "Use QUANDO o usuário quiser criar ou cancelar agendamentos específicos (ex: 'quero agendar algo', 'cancele meu compromisso'). Para consultar agendamentos existentes ou verificar disponibilidade, use 'consultar_agendamentos_periodo'. Para limpeza de agendamentos passados, use 'gerenciar_agendamentos_passados'.",
+        "workflowId": {
+          "__rl": true,
+          "value": "u76tONhcwQDpe6Kc",
+          "mode": "list",
+          "cachedResultName": "13.[Tool][Inserir ou Excluir Agendamento]"
+        },
+        "fields": {
+          "values": [
+            {
+              "name": "remoteJid",
+              "stringValue": "={{ $('When Executed by Another Workflow').item.json.remotejid }}"
+            }
+          ]
+        },
+        "specifyInputSchema": true,
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"acao\",\n    \"duracao_minutos\"\n  ],\n  \"properties\": {\n    \"acao\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"criar\",\n        \"cancelar\"\n      ],\n      \"description\": \"Ação a ser realizada: 'criar' = novo agendamento, 'cancelar' = excluir agendamento.\"\n    },\n    \"datahora_agendamento\": {\n      \"type\": \"string\",\n      \"description\": \"Data e hora do agendamento no formato '2025-06-27T15:00:00.000Z'. OBRIGATÓRIO para ação 'criar'. Ex: '2025-06-27T15:00:00.000Z', '2025-06-29T12:00:00.000Z'.\"\n    },\n    \"descricao\": {\n      \"type\": \"string\",\n      \"description\": \"Descrição do agendamento. OBRIGATÓRIO para ação 'criar'. Ex: 'Consulta veterinária para o gado', 'Reunião com fornecedor de sementes', 'Aplicação de defensivo no talhão 3'.\"\n    },\n    \"duracao_minutos\": {\n      \"type\": \"string\",\n      \"description\": \"Duração em minutos. Padrão: 60 minutos se não especificado. Ex: 30, 60, 120.\"\n    },\n    \"observacoes\": {\n      \"type\": \"string\",\n      \"description\": \"Observações adicionais sobre o agendamento. Ex: 'Levar documentos do rebanho', 'Confirmar disponibilidade do técnico'.\"\n    },\n    \"id_agendamento\": {\n      \"type\": \"number\",\n      \"description\": \"ID do agendamento para ação 'cancelar/deletar' o agendamento. Use a funcao 'consultar_agendamentos_periodo' para pegar o id de um agendamento futuro. Use 'gerenciar_agendamentos_passados' para pegar o id de um agendamento passado.\"\n    }\n  }\n}"
+      },
+      "id": "6f018552-df56-4397-8d5a-4fffa02c899b",
+      "name": "gerenciar_agenda",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        -64,
+        448
+      ]
+    }
+  ],
+  "pinData": {
+    "When Executed by Another Workflow": [
+      {
+        "json": {
+          "operation": "get_tools",
+          "tools_needed": "[\"procurar_video\",\"gerenciar_agenda\",\"consultar_agendamentos_periodo\",\"gerenciar_agendamentos_passados\",\"previsao_tempo\",\"gerar_imagem\",\"procurar_imagem\",\"fazer_documento\",\"coletar_nome_lead\",\"perplexity_ai\",\"consultar_artigo_sobre_corretivos_de_solo\",\"registrar_movimentacao_financeira\",\"consultar_movimentacao_financeira\",\"fazer_planilha\",\"revisar_calculo\"]"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tool Execute": {
+      "main": [
+        [
+          {
+            "node": "Postgres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tool Execute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "perplexity_ai": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "previsao_tempo": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "procurar_video": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gerenciar_agendamentos_passados": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "consultar_agendamentos_periodo": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gerar_imagem": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "procurar_imagem": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fazer_documento": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "coletar_nome_lead": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "consultar_artigo_sobre_corretivos_de_solo": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "registrar_movimentacao_financeira": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fazer_planilha": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "consultar_movimentacao_financeira": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "revisar_calculo": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gerenciar_agenda": {
+      "ai_tool": [
+        [
+          {
+            "node": "Tools Declare",
+            "type": "ai_tool",
+            "index": 0
+          },
+          {
+            "node": "Tool Execute",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "4a753ea1-58ec-45d5-bd2b-5e3fd6063501",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "e6bcab2d0cfc9be6c4312dab8d8eb8111eb0c049e94f536902e5b263b442488c"
+  },
+  "id": "jDXx0bL5cWhV1Yo3",
+  "tags": [
+    {
+      "createdAt": "2025-11-03T02:13:53.789Z",
+      "updatedAt": "2025-11-03T02:13:53.789Z",
+      "id": "WR9XdtC0ZFIOINfA",
+      "name": "agente"
+    }
+  ]
+}

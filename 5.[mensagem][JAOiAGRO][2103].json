@@ -1,0 +1,394 @@
+{
+  "name": "5.[mensagem][JAOiAGRO][2103]",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "d8ddfcdc-b79e-4721-97a9-35b7d7d708e2",
+      "typeVersion": 1.1,
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "position": [
+        -1488,
+        -464
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f46909d5-0491-4c49-b17f-17ea12fc6979",
+              "name": "number",
+              "value": "={{ $json.contact.remoteJid }}",
+              "type": "string"
+            },
+            {
+              "id": "51118a05-d1f3-47f5-b6f4-1dae17c3923e",
+              "name": "text",
+              "value": "={{ $json.message[0].text }}",
+              "type": "string"
+            },
+            {
+              "id": "5a47fa5d-1159-45f2-9800-39dbc87d42ef",
+              "name": "delay",
+              "value": 2000,
+              "type": "number"
+            },
+            {
+              "id": "252acdf8-54fb-4331-93b9-f7f53446db1b",
+              "name": "linkPreview",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "69a67e99-7138-4231-b690-ea7c6dfb9248",
+      "name": "body da evolution4",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1104,
+        -464
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://evolution.prod.jaointerno.site/message/sendText/WPPO_2103",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "=EAAHboyPYQoABOyLpH65GWD10pBxBWlHfnAUNYmq90V6Sa6PT1gqhZA7WABnrgPgmGcUTemgmGx0SN5nxoNVTD4DsKmAQV9JzjXZA0lQpYhb5f8vexWDSACqvYxyQdFL861Ut4hUbiLesEZBJ5d9LUmZBEw9f4jcrnSmrpJ3h8kpaRNJ0t4nY7SYDFyAvwPQt7AZDZD"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "54789d09-8d9d-4707-87aa-46a1a5558bcc",
+      "name": "Envia mensagem3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -368,
+        -384
+      ]
+    },
+    {
+      "parameters": {
+        "dataToSave": {
+          "values": [
+            {
+              "key": "IA_response",
+              "value": "={{ $json.text.slice(0, 450) }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executionData",
+      "typeVersion": 1,
+      "position": [
+        -912,
+        -464
+      ],
+      "id": "968b6753-efed-4873-87a2-6f513313f6a4",
+      "name": "Execution Data1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// --- Configurações ---\n// Nome do campo no item JSON que contém o texto a ser dividido.\nconst textFieldToSplit = 'text';\n// O número máximo de caracteres para cada mensagem dividida.\nconst maxCharsPerMessage = 1900;\n\n// --- Função para dividir o texto de forma inteligente ---\nfunction splitTextSmart(text, maxLength) {\n    const chunks = [];\n    if (!text || text.length === 0) {\n        return [];\n    }\n\n    let remainingText = text;\n\n    while (remainingText.length > 0) {\n        if (remainingText.length <= maxLength) {\n            chunks.push(remainingText.trim());\n            break;\n        }\n\n        let cutPoint = -1;\n        const searchSlice = remainingText.substring(0, maxLength);\n\n        // 1. Tenta quebrar em parágrafo (\\n\\n)\n        let breakPos = searchSlice.lastIndexOf('\\n\\n');\n        if (breakPos > 0) {\n            cutPoint = breakPos + 2; // Quebra *após* \\n\\n\n        } else {\n            // 2. Tenta quebrar em linha (\\n)\n            breakPos = searchSlice.lastIndexOf('\\n');\n            if (breakPos > 0) {\n                cutPoint = breakPos + 1; // Quebra *após* \\n\n            } else {\n                // 3. Tenta quebrar no final de uma frase (ex: \". \")\n                const sentenceEnders = ['. ', '! ', '? '];\n                let bestSentenceBreak = -1;\n                for (const ender of sentenceEnders) {\n                    const tempBreak = searchSlice.lastIndexOf(ender);\n                    if (tempBreak > bestSentenceBreak) {\n                        bestSentenceBreak = tempBreak;\n                    }\n                }\n                if (bestSentenceBreak > 0) {\n                    cutPoint = bestSentenceBreak + 2; // Quebra *após* o finalizador e o espaço\n                } else {\n                    // 4. Tenta quebrar em espaço\n                    breakPos = searchSlice.lastIndexOf(' ');\n                    if (breakPos > 0) {\n                        cutPoint = breakPos + 1; // Quebra *após* o espaço\n                    } else {\n                        // 5. Corte duro\n                        if (searchSlice.startsWith('\\n\\n') && searchSlice.length >=2) cutPoint = 2;\n                        else if (searchSlice.startsWith('\\n') && searchSlice.length >=1) cutPoint = 1;\n                        else cutPoint = maxLength;\n                    }\n                }\n            }\n        }\n        \n        if (cutPoint <= 0) { // Garante progresso mínimo\n            cutPoint = maxLength;\n        }\n\n        chunks.push(remainingText.substring(0, cutPoint).trim());\n        remainingText = remainingText.substring(cutPoint).trimStart();\n    }\n    return chunks.filter(chunk => chunk.length > 0);\n}\n\n// --- Processamento Principal ---\nconst outputItems = [];\n\n// 'items' é a variável global que contém os dados de entrada no nó Code\nfor (const item of items) {\n    const originalData = item.json;\n    const textToProcess = originalData[textFieldToSplit];\n\n    if (textToProcess === undefined) {\n        // Campo não encontrado, adiciona erro e passa o item adiante\n        outputItems.push({\n            json: {\n                ...originalData,\n                error: `Campo \"${textFieldToSplit}\" não encontrado.`,\n            }\n        });\n        continue; // Pula para o próximo item\n    }\n\n    if (typeof textToProcess !== 'string') {\n        // Campo não é string, adiciona erro e passa o item adiante\n        outputItems.push({\n            json: {\n                ...originalData,\n                error: `O valor do campo \"${textFieldToSplit}\" não é uma string (tipo: ${typeof textToProcess}).`,\n            }\n        });\n        continue; // Pula para o próximo item\n    }\n\n    if (textToProcess.length <= maxCharsPerMessage) {\n        // Texto não precisa ser dividido, passa o item original\n        outputItems.push({ json: { ...originalData } });\n    } else {\n        const textChunks = splitTextSmart(textToProcess, maxCharsPerMessage);\n\n        if (textChunks.length > 0) {\n            for (const chunk of textChunks) {\n                const newItemData = { ...originalData }; // Copia todos os campos originais\n                newItemData[textFieldToSplit] = chunk;   // Sobrescreve o campo de texto com o pedaço\n                outputItems.push({ json: newItemData });\n            }\n        } else if (textToProcess.trim().length > 0) {\n            // Se o split não gerou chunks mas o texto tinha conteúdo (após trim)\n            // Isso pode acontecer se o texto for só espaços ou um bug no split\n            // Envia o texto original trimado, truncado se necessário\n            const newItemData = { ...originalData };\n            let fallbackText = textToProcess.trim();\n            if (fallbackText.length > maxCharsPerMessage) {\n                fallbackText = fallbackText.substring(0, maxCharsPerMessage);\n            }\n            newItemData[textFieldToSplit] = fallbackText;\n            if (fallbackText.length > 0) { // Só adiciona se o fallbackText ainda tiver conteúdo\n                 outputItems.push({ json: newItemData });\n            } else { // Se o fallbackText ficou vazio (original era só espaços)\n                const emptyTextItemData = { ...originalData };\n                emptyTextItemData[textFieldToSplit] = \"\"; // Envia com texto vazio\n                outputItems.push({ json: emptyTextItemData });\n            }\n        } else {\n            // Se o texto original era vazio ou só espaços, e o split deu 0 chunks\n            const emptyTextItemData = { ...originalData };\n            emptyTextItemData[textFieldToSplit] = \"\"; // Garante que o campo de texto seja uma string vazia\n            outputItems.push({ json: emptyTextItemData });\n        }\n    }\n}\n\nreturn outputItems;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -736,
+        -464
+      ],
+      "id": "a550986b-ea2a-4f5a-812e-fe1bd807a5d2",
+      "name": "Code3"
+    },
+    {
+      "parameters": {
+        "options": {
+          "reset": "={{ $node[\"Loop Over Items1\"].context[\"done\"]}}"
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -560,
+        -464
+      ],
+      "id": "83e2616d-968b-4817-a560-33b209a87b1d",
+      "name": "Loop Over Items1"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.message_type }}",
+                    "rightValue": "texto",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "cd97c979-ad3c-4529-932a-3dede7aca9e0"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "texto"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a44ba857-f2d4-42a5-87de-e88c5fde84ab",
+                    "leftValue": "={{ $json.message_type }}",
+                    "rightValue": "audio",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "audio"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -1328,
+        -464
+      ],
+      "id": "9bd1d823-964d-404b-a358-c4b6a53ac90d",
+      "name": "Switch",
+      "disabled": true
+    }
+  ],
+  "pinData": {
+    "When Executed by Another Workflow": [
+      {
+        "json": {
+          "message": [
+            {
+              "text": "Não encontrei nenhum gasto registrado para ontem.\n\nPosso registrar seus gastos de hoje para manter um controle mais eficiente ou consultar um período diferente?"
+            }
+          ],
+          "message_type": null,
+          "contact": {
+            "remoteJid": "556286228018@s.whatsapp.net",
+            "sobrenome": "S",
+            "Nome": "Mateus",
+            "BotOff": null,
+            "id": "3213",
+            "area_atuacao": null,
+            "sub_area_atuacao": null,
+            "Newsletter": null,
+            "timestamp": "01-11-2025 01:57:53",
+            "response_id": null,
+            "used": null,
+            "idade": null,
+            "dados_adicionais": null,
+            "email": "contato@illumiai.com",
+            "documento_cpf_cnpj": null,
+            "telefone_ddd": "62",
+            "telefone_numero_normalizado": "62986228018",
+            "endereco_logradouro": null,
+            "endereco_numero_casa": null,
+            "endereco_complemento": null,
+            "endereco_bairro": null,
+            "endereco_cep": null,
+            "id_assinante_gateway": null,
+            "id_cliente_marketplace": null,
+            "id_assinatura_gateway": null,
+            "status_assinatura": "active",
+            "data_inicio_assinatura": null,
+            "data_ciclo_atual_inicio": null,
+            "data_ciclo_atual_fim": null,
+            "data_proxima_cobranca": null,
+            "data_cancelamento_assinatura": null,
+            "data_ultimo_status_assinatura": null,
+            "plano_id_gateway": null,
+            "plano_nome": null,
+            "plano_valor": null,
+            "plano_intervalo_tipo": null,
+            "plano_intervalo_valor": null,
+            "metodo_pagamento_assinatura": null,
+            "provedor_assinatura": null,
+            "id_cartao_gateway": null,
+            "cartao_ultimos_digitos": null,
+            "cartao_bandeira": null,
+            "cartao_mes_expiracao": null,
+            "cartao_ano_expiracao": null,
+            "cartao_nome_titular": null,
+            "id_ultima_fatura_gateway": null,
+            "status_ultima_fatura": null,
+            "valor_ultima_fatura": null,
+            "data_criacao_ultima_fatura": null,
+            "input_tokens": null,
+            "output_tokens": null,
+            "total_tokens": "10741",
+            "previous_response_id": null,
+            "row_number_importacao": null,
+            "nome_produto_gateway": null,
+            "quantidade_cobrancas_realizadas": null,
+            "ultimo_valor_liquido": null,
+            "cupom_utilizado": null,
+            "motivo_cancelamento_desc": null,
+            "cancelado_por_nome": null,
+            "cancelado_por_email": null,
+            "data_hora_cancelamento_gateway": null,
+            "data_inicio_trial": null,
+            "data_fim_trial": null,
+            "endereco_cidade": null,
+            "endereco_estado_uf": null,
+            "endereco_pais_iso": null,
+            "nome_oferta_gateway": null,
+            "ciclos_totais_assinatura": null,
+            "url_fatura_gateway": null,
+            "nome_produto_renovacao": null,
+            "nome_oferta_renovacao": null
+          }
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "body da evolution4": {
+      "main": [
+        [
+          {
+            "node": "Execution Data1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envia mensagem3": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execution Data1": {
+      "main": [
+        [
+          {
+            "node": "Code3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code3": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items1": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Envia mensagem3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "body da evolution4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "body da evolution4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "55a93e91-c1e6-4ebd-a7af-e6bb30dd461b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "e6bcab2d0cfc9be6c4312dab8d8eb8111eb0c049e94f536902e5b263b442488c"
+  },
+  "id": "01RN51reMB1iMhHB",
+  "tags": [
+    {
+      "createdAt": "2025-11-03T02:13:53.789Z",
+      "updatedAt": "2025-11-03T02:13:53.789Z",
+      "id": "WR9XdtC0ZFIOINfA",
+      "name": "agente"
+    }
+  ]
+}
